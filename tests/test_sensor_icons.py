@@ -76,6 +76,7 @@ for name in (
     "homeassistant.helpers",
     "homeassistant.helpers.dispatcher",
     "homeassistant.helpers.entity_platform",
+    "homeassistant.helpers.event",
 ):
     _module(name)
 _module("homeassistant.const", Platform=_Platform)

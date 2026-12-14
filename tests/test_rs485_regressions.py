@@ -64,6 +64,10 @@ class _BestinDevice:
         self._device_info = device.info
         self.hub = hub
 
+    @property
+    def extra_state_attributes(self) -> dict[str, str]:
+        return {"device_type": self._device_info.device_type}
+
 
 class _ColorMode(str, enum.Enum):
     BRIGHTNESS = "brightness"

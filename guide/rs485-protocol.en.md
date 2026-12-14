@@ -185,7 +185,24 @@ Every frame seen on the two EW11 adapters of one wallpad. Keys are `header/lengt
 | `D1/7/02` | wallpad → HEMS | usage poll |
 | `D1/48/82` | HEMS → wallpad | electric, water, hot water, gas and heat totals and live values |
 
-The headers in this table are the ones seen on one wallpad. The integration's framer (`hub.py`) only recognises `0x17`, `0x28`, `0x31`, `0x32`, `0x41`–`0x43`, `0x61`, `0xD1`, AIO `0x50`–`0x5F` and Gen2 `0x30`–`0x3F`.
+The headers in this table are the ones seen on one wallpad. The integration's framer (`hub.py`) recognises `0x17`, `0x28`, `0x31`, `0x32`, `0x41`–`0x43`, `0x61`, `0xC1`, `0xD1`, AIO `0x50`–`0x5F` and Gen2 `0x30`–`0x3F`.
+
+### Smart-switch elevator status (receive only)
+
+For a separate adapter on the smart-switch bus, add a local connection and select **Receive only (elevator smart-switch bus)**. This skips gateway discovery, runs no command queue worker, and rejects outgoing commands. Leave this option off on adapters used to control household devices. No IPARK account or API connection is needed.
+
+The supported broadcast is `02 C1 <length> 13 <sequence> <clock:6> <status> <floor> <gas> <away> <all-off> <light-count> <lights...> <checksum>`. Its length must be `18 + light-count` (0–4), including the checksum. Other commands and malformed/checksum-invalid frames create no sensors.
+
+| Zero-based byte | Meaning |
+|---|---|
+| 11, bits 0–3 | Down call, up call, down arrival, up arrival respectively; these are independent flags |
+| 11, bits 4–5 | `0x10` up, `0x20` down, `0x30` stopped; zero means direction unknown |
+| 12 | Floor; bit 7 denotes a basement (`0x83` = `B3`), `0xFF` means unknown |
+| 16 | Light count, used to validate the complete frame length |
+
+Three `smartlift` sensors expose floor, direction, and the numeric low-nibble call/arrival flags. Attributes include `last_seen` (UTC), `raw_status`, and the four named flags. Their unique IDs include the connection ID, separate from cloud elevator entities. They are not individual car trackers or elevator call controls. After 120 seconds without a valid broadcast they become unavailable, checked every 30 seconds; a repeated valid broadcast revives them. Unknown floors/directions remain unknown.
+
+This support is tested offline with synthetic frames. Verify it against a real smart-switch bus before relying on it. Whether the wallpad broadcasts positions outside an active call depends on the installation. Existing control and energy bus adapters might not see these frames at all. Never join separate RS-485 buses together.
 
 ## 6. What is not known
 

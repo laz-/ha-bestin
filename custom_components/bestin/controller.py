@@ -1,6 +1,7 @@
 import asyncio
 from collections import deque
-from datetime import datetime
+from datetime import datetime, timezone
+import time
 from typing import Any, Callable
 
 from homeassistant.components.climate.const import (
@@ -95,6 +96,9 @@ class BestinController:
     """Controller for managing Bestin devices and communication."""
     # all-room heating summary (0xA1); None until the first reply
     heating_summary: dict | None = None
+    elevator_seen: float | None = None
+    elevator_last_seen: datetime | None = None
+    elevator_raw_status: int | None = None
     # heating controller device info (0x81); None until the first reply
     heating_info: dict | None = None
     # last 0xC2 reply (outside temperature, AI mode); None until the first one
@@ -135,10 +139,9 @@ class BestinController:
 
     async def start(self):
         """Start the controller tasks"""
-        self.tasks = [
-            self.hass.loop.create_task(self.process_incoming_data()),
-            self.hass.loop.create_task(self.process_queue_data())
-        ]
+        self.tasks = [self.hass.loop.create_task(self.process_incoming_data())]
+        if self.gateway_type != "Smart":
+            self.tasks.append(self.hass.loop.create_task(self.process_queue_data()))
         await asyncio.sleep(1)
 
     async def stop(self):
@@ -165,6 +168,8 @@ class BestinController:
 
     async def send_data(self, packet: bytearray):
         """Send data if the connection is alive"""
+        if self.gateway_type == "Smart":
+            raise ValueError("The smart-switch bus is receive-only")
         if self.is_alive:
             if self.gateway_type == "Gen2":
                 interval = 0.22
@@ -346,6 +351,8 @@ class BestinController:
     @callback
     async def enqueue_command(self, device_id: str, value: Any, **kwargs: dict | None):
         """Enqueue a command for a device"""
+        if self.gateway_type == "Smart" or device_id.startswith(f"{BRAND_PREFIX}_smartlift_"):
+            raise ValueError("Elevator monitoring is receive-only")
         parts = device_id.split("_")
         device_type = parts[1]
         room_id = int(parts[2])
@@ -835,10 +842,51 @@ class BestinController:
         queue["timestamp"] += 1
         await self.send_data(queue["command_packet"])
 
+    @staticmethod
+    def parse_smart_elevator(packet: bytes) -> dict[str, str | int | None] | None:
+        """Decode a complete smart-switch status broadcast, without sending anything."""
+        # Six clock bytes, status, floor, gas, away, lights-off, light count,
+        # then one byte per light; the envelope and checksum add six bytes.
+        if (len(packet) < 18 or packet[:2] != b"\x02\xc1"
+                or packet[2] != len(packet) or packet[3] != 0x13
+                or packet[16] > 4 or len(packet) != 18 + packet[16]):
+            return None
+        checksum = 3
+        for value in packet[:-1]:
+            checksum = ((checksum ^ value) + 1) & 0xFF
+        if checksum != packet[-1]:
+            return None
+        status, floor_byte = packet[11:13]
+        floor = None if floor_byte == 0xFF else (
+            f"B{floor_byte & 0x7F}" if floor_byte & 0x80 else str(floor_byte)
+        )
+        return {
+            "floor": floor,
+            "direction": {0x10: "up", 0x20: "down", 0x30: "stopped"}.get(status & 0x30),
+            "status": status & 0x0F,
+        }
+
+    def elevator_is_fresh(self) -> bool:
+        """Expire the last elevator observation after two minutes without a status frame."""
+        return self.elevator_seen is not None and time.monotonic() - self.elevator_seen < 120
+
     def handle_device_packet(self, packet: bytes):
         """Handle a device packet"""
         packet_len = len(packet)
         header = packet[1]
+        if header == 0xC1:
+            state = self.parse_smart_elevator(packet)
+            if state is None:
+                return False
+            self.elevator_seen = time.monotonic()
+            self.elevator_last_seen = datetime.now(timezone.utc)
+            self.elevator_raw_status = packet[11]
+            self.set_device("smartlift_1", state, is_sub=True)
+            # Repeated values still refresh timestamps and revive stale sensors.
+            for device in self.devices.values():
+                if device.info.device_id.startswith(f"{BRAND_PREFIX}_smartlift_"):
+                    device.update_callbacks()
+            return True
         # 0xC2 is 10 bytes long but is not the length-less format of gas and ventilation (its third byte
         # is the length, 0x0a). Handled first so it cannot touch the sequence number.
         if header == 0x28 and packet_len == 10 and packet[3] == 0xC2:
@@ -977,6 +1025,10 @@ class BestinController:
             "packet_types": dict(self.packet_types),
             "recent_packets": list(self.recent_packets),
             "special_function": self.special_function,
+            "receive_only": self.gateway_type == "Smart",
+            "elevator_last_seen": self.elevator_last_seen.isoformat() if self.elevator_last_seen else None,
+            "elevator_raw_status": self.elevator_raw_status,
+            "elevator_fresh": self.elevator_is_fresh(),
         }
     
     async def handle_packet_queue(self, queue: dict):

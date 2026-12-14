@@ -124,6 +124,11 @@ DEVICE_PLATFORM_MAP = {
     # outside temperature and AI mode the heating controller reports (0x42 request / 0xC2 reply).
     "heating": Platform.SENSOR.value,
     "heating:outsidetemp": Platform.SENSOR.value,
+    # Receive-only smart-switch elevator observations, scoped to each bus.
+    "smartlift": Platform.SENSOR.value,
+    "smartlift:floor": Platform.SENSOR.value,
+    "smartlift:direction": Platform.SENSOR.value,
+    "smartlift:status": Platform.SENSOR.value,
     "elevator": Platform.SWITCH.value,
     "elevator:up": Platform.SWITCH.value,
     "elevator:direction": Platform.SENSOR.value,
@@ -177,6 +182,7 @@ FRIENDLY_TYPE_NAMES: dict[str, str] = {
     "cutoff": "Standby Cut-off",
     "heating": "Heating",
     "energy": "Energy",
+    "smartlift": "Elevator",
     "elevator": "Elevator",
 }
 

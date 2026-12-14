@@ -186,6 +186,7 @@ class ConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({
                 vol.Required(CONF_HOST): cv.string,
                 vol.Required(CONF_PORT, default=DEFAULT_PORT): cv.port,
+                vol.Optional("receive_only", default=False): cv.boolean,
             }),
             errors=errors,
             description_placeholders=placeholders,

@@ -13,10 +13,12 @@
             "local": {
                 "data": {
                     "host": "IP address",
-                    "port": "Port"
+                    "port": "Port",
+                    "receive_only": "Receive only (elevator smart-switch bus)"
                 },
                 "data_description": {
-                    "port": "Port can be omitted for serial communication."
+                    "port": "Port can be omitted for serial communication.",
+                    "receive_only": "Listen without sending commands. Use a separate adapter on the smart-switch bus; keep this off for household controls."
                 },
                 "description": "{report}"
             },

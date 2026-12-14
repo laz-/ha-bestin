@@ -13,10 +13,12 @@
             "local": {
                 "data": {
                     "host": "IP 주소 / IP address",
-                    "port": "포트 / Port"
+                    "port": "포트 / Port",
+                    "receive_only": "수신 전용 (엘리베이터 스마트 스위치 버스) / Receive only"
                 },
                 "data_description": {
-                    "port": "직렬 통신이면 포트는 비워 둬도 돼요. / Port can be omitted for serial communication."
+                    "port": "직렬 통신이면 포트는 비워 둬도 돼요. / Port can be omitted for serial communication.",
+                    "receive_only": "Listen without sending commands. Use a separate adapter on the smart-switch bus; keep this off for household controls."
                 },
                 "description": "{report}"
             },

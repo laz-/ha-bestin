@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+from homeassistant.helpers.event import async_track_time_interval
+
 from homeassistant.components.sensor import (
     DOMAIN as DOMAIN_SENSOR,
     SensorEntity,
@@ -27,6 +30,9 @@ from .hub import BestinHub
 NO_READING = "-"
 
 DEVICE_ICON = {
+    "smartlift:floor": "mdi:elevator",
+    "smartlift:direction": "mdi:elevator",
+    "smartlift:status": "mdi:elevator",
     "light:dcvalue": "mdi:flash",
     "outlet:powercons": "mdi:flash",
     "electric:realtime": "mdi:home-lightning-bolt",
@@ -257,6 +263,35 @@ class BestinSensor(BestinDevice, SensorEntity):
         self._key = _lookup_key(self._device_info)
         self._attr_icon = DEVICE_ICON.get(self._key)
 
+    async def async_added_to_hass(self) -> None:
+        """Refresh receive-only elevator availability even when its bus goes quiet."""
+        await super().async_added_to_hass()
+        if self._device_info.device_type.startswith("smartlift:"):
+            self.async_on_remove(async_track_time_interval(
+                self.hass, self._refresh_elevator_availability, timedelta(seconds=30)
+            ))
+
+    @callback
+    def _refresh_elevator_availability(self, _now: datetime) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object] | None:
+        """Keep the observation time and raw call/arrival flags visible."""
+        attributes: dict[str, object] = dict(super().extra_state_attributes or {})
+        if not self._device_info.device_type.startswith("smartlift:"):
+            return attributes
+        raw: int | None = self.hub.api.elevator_raw_status
+        return {
+            **attributes,
+            "last_seen": self.hub.api.elevator_last_seen,
+            "raw_status": raw,
+            "calling_down": bool(raw & 1) if raw is not None else None,
+            "calling_up": bool(raw & 2) if raw is not None else None,
+            "arrived_down": bool(raw & 4) if raw is not None else None,
+            "arrived_up": bool(raw & 8) if raw is not None else None,
+        }
+
     @property
     def available(self) -> bool:
         """층수·방향 센서는 서버가 상태 스트림을 거부하면 사용 불가예요 (#8).
@@ -265,6 +300,8 @@ class BestinSensor(BestinDevice, SensorEntity):
         if self._device_info.device_type in ("elevator:floor", "elevator:direction") \
                 and getattr(self.hub.api, "elevator_sse_refused", False):
             return False
+        if self._device_info.device_type.startswith("smartlift:"):
+            return super().available and self.hub.api.elevator_is_fresh()
         return super().available
 
     @property
@@ -294,6 +331,8 @@ class BestinSensor(BestinDevice, SensorEntity):
         Filter it out before the scaling conversions, which would raise
         TypeError on None.
         """
+        if self._device_info.device_type.startswith("smartlift:"):
+            return self._device_info.state
         if self._no_reading:
             return NO_READING
         factor = VALUE_CONVERSION.get(self._key)
